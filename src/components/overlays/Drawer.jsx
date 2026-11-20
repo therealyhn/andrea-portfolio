@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LEGAL_COPY, LEGAL_DOCS, STORY_COPY } from "../../data/legalData";
 import { BRAND, NAV_COPY } from "../../data/siteData";
 import { WORK_COPY } from "../../data/workData";
@@ -8,6 +8,7 @@ import ButtonLink from "../ui/ButtonLink";
 import Display from "../ui/Display";
 import Eyebrow from "../ui/Eyebrow";
 import Icon from "../ui/Icon";
+import LegalSection from "./LegalSection";
 
 const CLOSE_FOCUS_DELAY_MS = 60;
 const SCROLL_TO_CHAPTER_DELAY_MS = 120;
@@ -38,6 +39,7 @@ function drawerContent(view, chapters) {
             kicker: LEGAL_COPY.kicker,
             title: doc.title,
             meta: `${LEGAL_COPY.updatedLabel} ${doc.updated}`,
+            intro: doc.intro,
             sections: doc.sections,
         };
     }
@@ -142,13 +144,9 @@ export default function Drawer({ chapters, state, onClose }) {
                                     {paragraph}
                                 </p>
                             ))}
+                            {content.intro && <p className={PARAGRAPH_CLASSES}>{content.intro}</p>}
                             {content.sections?.map((section) => (
-                                <Fragment key={section.heading}>
-                                    <h3 className="mb-2.5 mt-8 font-sans text-13 font-semibold uppercase leading-[1.3] tracking-14 text-ink">
-                                        {section.heading}
-                                    </h3>
-                                    <p className={PARAGRAPH_CLASSES}>{section.body}</p>
-                                </Fragment>
+                                <LegalSection key={section.heading} section={section} paragraphClassName={PARAGRAPH_CLASSES} />
                             ))}
 
                             {/* .dr__foot - the legal copyright line takes the redesign's .is-legal p:first-child style */}
