@@ -149,25 +149,58 @@ jobs:
           dangerous-clean-slate: false
 
       - name: Provera objavljenog sajta
-        # Upload u pogrešan folder prolazi bez greške, zato se poredi paket na sajtu sa ovom
-        # izradom; query string zaobilazi keš.
+        # Nov paket ima novo ime, pa ga nijedan keš ne služi star, i zato dokazuje folder i DNS.
+        # index.html se čeka do 5 minuta, a svaki pokušaj ispisuje kod, Last-Modified i viđen paket.
         run: |
+          domain="${SITE_URL#https://}"; domain="${domain%/}"
           expected="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/index.html | head -1)"
           if [ -z "$expected" ]; then
             echo "::error::U dist/index.html nema imena JS paketa."
             exit 1
           fi
           echo "Ova izrada: $expected"
-          for attempt in 1 2 3 4 5; do
-            live="$(curl -fsS --max-time 20 "${SITE_URL}?deploy-check=${GITHUB_RUN_ID}-${attempt}" || true)"
-            if printf '%s' "$live" | grep -q "$expected"; then
+          want="$(sha256sum "dist/$expected" | cut -d' ' -f1)"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            : > "$RUNNER_TEMP/paket"
+            code="$(curl -sS -o "$RUNNER_TEMP/paket" -w '%{http_code}' --max-time 20 "${SITE_URL}${expected}?deploy-check=${GITHUB_RUN_ID}-p${attempt}" || true)"
+            echo "Paket, pokušaj $attempt: HTTP $code"
+            case "$code" in
+              307|000) [ "$attempt" = 8 ] || sleep 5 ;;
+              *) break ;;
+            esac
+          done
+          if [ "$code" != 200 ]; then
+            echo "::error::Novi paket $expected nije na $domain (HTTP $code). Proveri FTP_SERVER_DIR i da DNS $domain pokazuje na ovaj hosting."
+            exit 1
+          fi
+          if [ "$(sha256sum "$RUNNER_TEMP/paket" | cut -d' ' -f1)" != "$want" ]; then
+            echo "::error::Novi paket $expected nije na $domain (drugi sadržaj). Proveri FTP_SERVER_DIR i da DNS $domain pokazuje na ovaj hosting."
+            exit 1
+          fi
+          shown=0
+          for attempt in $(seq 1 30); do
+            : > "$RUNNER_TEMP/strana"
+            : > "$RUNNER_TEMP/zaglavlja"
+            code="$(curl -sS -o "$RUNNER_TEMP/strana" -D "$RUNNER_TEMP/zaglavlja" -w '%{http_code}' --max-time 20 "${SITE_URL}?deploy-check=${GITHUB_RUN_ID}-${attempt}" || true)"
+            seen="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' "$RUNNER_TEMP/strana" | head -1)"
+            lm="$(grep -i '^last-modified:' "$RUNNER_TEMP/zaglavlja" | tail -1 | sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r')"
+            [ -n "$lm" ] || lm=-
+            echo "Pokušaj $attempt: HTTP $code, Last-Modified $lm, paket ${seen:-nema}"
+            if [ "$code" = 200 ] && [ "$seen" = "$expected" ]; then
               echo "Sajt služi $expected"
               exit 0
             fi
-            echo "Pokušaj $attempt: sajt još ne služi $expected."
-            sleep 10
+            if [ -z "$seen" ] && [ "$code" != 307 ] && [ "$code" != 000 ] && [ "$shown" = 0 ]; then
+              echo "Početak odgovora: $(head -c 300 "$RUNNER_TEMP/strana" | tr '\r\n' '  ')"
+              shown=1
+            fi
+            [ "$attempt" = 30 ] || sleep 10
           done
-          echo "::error::Sajt služi stariji ili drugi sadržaj. Proveri FTP_SERVER_DIR i da DNS andreamilenovic.com pokazuje na ovaj hosting."
+          if [ -n "$seen" ]; then
+            echo "::error::Paket $expected je na serveru, ali $domain/ i posle 5 minuta služi index.html sa $seen (Last-Modified $lm). Folder i DNS su dobri: proveri upload index.html i keš servera."
+          else
+            echo "::error::$domain/ ne vraća stranicu sajta (HTTP $code); početak odgovora je u logu iznad."
+          fi
           exit 1
 
       - name: Provera forme na sajtu
