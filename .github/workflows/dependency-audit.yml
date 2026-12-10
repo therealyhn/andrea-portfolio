@@ -1,0 +1,44 @@
+# Provera zavisnosti
+#
+# Jednom nedeljno proverava zaključane PHP pakete iz server/composer.lock kroz isti izvor
+# saveta kao korak objave (`composer audit --locked`), bez instalacije i bez izmene repoa
+# (maestro-cms, kartica MS.09az).
+#
+# npm pakete prati Dependabot naloga, pa ovde nema npm posla.
+#
+# Kad je rad crven, GitHub šalje mejl korisniku koji je ovaj fajl napravio ili poslednji
+# menjao `cron` (vlasnik), ako su mu za Actions uključeni mejlovi za neuspele radove.
+# Ispravku pravi planer kao karticu.
+#
+# Raspored radi tek kad je ovaj fajl na `main`-u na GitHub-u. Ručno pokretanje:
+# Actions → Provera zavisnosti → Run workflow.
+#
+# U javnom repou GitHub gasi raspored posle 60 dana bez aktivnosti u repou. Ponovo ga
+# uključuje vlasnik: Actions → Provera zavisnosti → Enable workflow.
+#
+# U ovom fajlu nema nijedne tajne.
+
+name: Provera zavisnosti
+
+on:
+  schedule:
+    # Ponedeljkom u 05:17 UTC, dakle 06:17 zimi i 07:17 leti po beogradskom vremenu.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+# Workflow samo čita kod. Bez ovog bloka token dobija podrazumevano šire dozvole.
+permissions:
+  contents: read
+
+jobs:
+  composer:
+    name: Composer - provera zaključanih paketa
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # `--locked` čita server/composer.lock, pa `vendor/` ne treba. I napušten paket
+      # obara rad (podrazumevano `audit.abandoned: fail`).
+      - run: docker run --rm -v "$GITHUB_WORKSPACE/server:/app" -w /app composer:2.11.3 composer audit --locked --no-interaction
